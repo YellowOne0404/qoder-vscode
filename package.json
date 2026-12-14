@@ -8,7 +8,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/qianxunslimg/qoder-vscode-bridge"
+    "url": "https://github.com/YellowOne0404/qoder-vscode"
   },
   "engines": {
     "vscode": ">=1.106.0"
@@ -112,6 +112,16 @@
     "configuration": {
       "title": "Qoder Bridge",
       "properties": {
+        "qoderBridge.authMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "local",
+            "pat"
+          ],
+          "default": "auto",
+          "description": "Authentication source. 'auto' prefers the local qodercli sign-in and falls back to a configured PAT; 'local' only uses the local sign-in; 'pat' only uses the Personal Access Token."
+        },
         "qoderBridge.modelOverrides": {
           "type": "object",
           "default": {},

@@ -23,6 +23,11 @@ function deferred() {
   return { promise, resolve, reject };
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const patAuth = (identity) => ({
+  auth: { type: 'accessToken', accessToken: identity },
+  identity,
+  source: 'pat',
+});
 
 test('concurrent catalog and usage share one metadata session', async () => {
   let opens = 0, closes = 0;
@@ -36,7 +41,10 @@ test('concurrent catalog and usage share one metadata session', async () => {
     };
   };
   const metadata = new QoderMetadataSession();
-  await Promise.all([metadata.getAvailableModels('a', '/workspace'), metadata.getUsageInfo('a', '/workspace')]);
+  await Promise.all([
+    metadata.getAvailableModels(patAuth('a'), '/workspace'),
+    metadata.getUsageInfo(patAuth('a'), '/workspace'),
+  ]);
   await metadata.close();
   assert.equal(opens, 1);
   assert.equal(closes, 1);
@@ -51,15 +59,15 @@ test('usage refresh notifies listeners once and keeps account caches isolated', 
     return { userType: 'enterprise', orgResourcePackage: { cap: 10_000, remaining: 8_498 } };
   };
   try {
-    const usage = await provider.fetchUsage('account-a', '/workspace');
+    const usage = await provider.fetchUsage(patAuth('account-a'), '/workspace');
     assert.equal(notifications, 1);
-    assert.equal(provider.getCachedUsage('account-a', '/workspace').usage, usage);
-    assert.equal(provider.getCachedUsage('account-b', '/workspace'), undefined);
-    assert.equal(provider.getCachedUsage('account-a', '/other-workspace'), undefined);
-    assert.equal(await provider.fetchUsage('account-a', '/workspace'), usage);
+    assert.equal(provider.getCachedUsage(patAuth('account-a'), '/workspace').usage, usage);
+    assert.equal(provider.getCachedUsage(patAuth('account-b'), '/workspace'), undefined);
+    assert.equal(provider.getCachedUsage(patAuth('account-a'), '/other-workspace'), undefined);
+    assert.equal(await provider.fetchUsage(patAuth('account-a'), '/workspace'), usage);
     assert.equal(requests, 1);
     assert.equal(notifications, 1, 'reading the cache must not trigger an event loop');
-    await provider.fetchUsage('account-a', '/workspace', { force: true });
+    await provider.fetchUsage(patAuth('account-a'), '/workspace', { force: true });
     assert.equal(requests, 2);
     assert.equal(notifications, 2);
   } finally { provider.dispose(); }
@@ -77,14 +85,14 @@ test('closing during initialization cannot resurrect the old account session', a
     };
   };
   const metadata = new QoderMetadataSession();
-  const old = metadata.getUsageInfo('a', '/workspace');
+  const old = metadata.getUsageInfo(patAuth('a'), '/workspace');
   const rejected = assert.rejects(old, /closed|changed|superseded/i);
   await tick();
   await metadata.close();
-  assert.equal((await metadata.getUsageInfo('b', '/workspace')).userType, 'new');
+  assert.equal((await metadata.getUsageInfo(patAuth('b'), '/workspace')).userType, 'new');
   init.resolve();
   await rejected;
-  assert.equal((await metadata.getUsageInfo('b', '/workspace')).userType, 'new');
+  assert.equal((await metadata.getUsageInfo(patAuth('b'), '/workspace')).userType, 'new');
   await metadata.close();
   assert.equal(oldCalls, 0);
   assert.equal(opens, 2);
@@ -103,14 +111,14 @@ test('an old request failure cannot close a newer account session', async () => 
     };
   };
   const metadata = new QoderMetadataSession();
-  const old = metadata.getUsageInfo('a', '/workspace');
+  const old = metadata.getUsageInfo(patAuth('a'), '/workspace');
   const rejected = assert.rejects(old, /offline/);
   await tick();
-  await metadata.getUsageInfo('b', '/workspace');
+  await metadata.getUsageInfo(patAuth('b'), '/workspace');
   oldUsage.reject(new Error('offline'));
   await rejected;
   assert.equal(newCloses, 0);
-  assert.equal((await metadata.getUsageInfo('b', '/workspace')).userType, 'new');
+  assert.equal((await metadata.getUsageInfo(patAuth('b'), '/workspace')).userType, 'new');
   assert.equal(opens, 2);
   await metadata.close();
 });
@@ -122,8 +130,8 @@ test('clearing PAT during refresh discards the old catalog and usage', async () 
   provider.metadataSession.getAvailableModels = () => catalog.promise;
   provider.metadataSession.getUsageInfo = () => usage.promise;
   const pendingCatalog = provider.refreshModels();
-  const pendingUsage = provider.fetchUsage(pat, process.cwd());
-  const joinedUsage = provider.fetchUsage(pat, process.cwd());
+  const pendingUsage = provider.fetchUsage(patAuth(pat), process.cwd());
+  const joinedUsage = provider.fetchUsage(patAuth(pat), process.cwd());
   await tick();
   pat = undefined;
   const afterClear = provider.refreshModels();
@@ -151,8 +159,8 @@ test('initialization failure can be retried even if SDK cleanup stalls', async (
     };
   };
   const metadata = new QoderMetadataSession();
-  await assert.rejects(metadata.getUsageInfo('a', '/workspace'), /offline/);
-  assert.equal((await metadata.getUsageInfo('a', '/workspace')).userType, 'new');
+  await assert.rejects(metadata.getUsageInfo(patAuth('a'), '/workspace'), /offline/);
+  assert.equal((await metadata.getUsageInfo(patAuth('a'), '/workspace')).userType, 'new');
   await metadata.close();
   assert.equal(opens, 2);
 });
@@ -161,16 +169,16 @@ test('a slow old account cannot overwrite the refreshed new account', async () =
   let pat = 'old';
   const oldCatalog = deferred(), oldUsage = deferred();
   const provider = new QoderModelProvider({ async get() { return pat; } });
-  provider.metadataSession.getAvailableModels = (token) => token === 'old'
+  provider.metadataSession.getAvailableModels = (credentials) => credentials.identity === 'old'
     ? oldCatalog.promise : Promise.resolve([{ value: 'new-model', displayName: 'New account' }]);
-  provider.metadataSession.getUsageInfo = (token) => token === 'old'
+  provider.metadataSession.getUsageInfo = (credentials) => credentials.identity === 'old'
     ? oldUsage.promise : Promise.resolve({ userType: 'new' });
   const previousCatalog = provider.getCatalogSnapshot(true);
-  const previousUsage = provider.fetchUsage(pat, process.cwd());
+  const previousUsage = provider.fetchUsage(patAuth(pat), process.cwd());
   await tick();
   pat = 'new';
   assert.equal(await provider.refreshModels(), true);
-  assert.equal((await provider.fetchUsage(pat, process.cwd())).userType, 'new');
+  assert.equal((await provider.fetchUsage(patAuth(pat), process.cwd())).userType, 'new');
   oldCatalog.resolve([{ value: 'old-model', displayName: 'Old account' }]);
   oldUsage.resolve({ userType: 'old' });
   assert.equal((await previousCatalog).models[0].id, 'new-model');
@@ -178,4 +186,26 @@ test('a slow old account cannot overwrite the refreshed new account', async () =
   assert.equal(provider.usageCache.usage.userType, 'new');
   assert.equal((await provider.getCatalogSnapshot(false, false)).models[0].id, 'new-model');
   provider.dispose();
+});
+
+test('metadata session loads no local Qoder settings, plugins or tools', async () => {
+  let captured;
+  makeQuery = ({ options }) => {
+    captured = options;
+    return {
+      async initializationResult() {},
+      async getAvailableModels() { return [{ value: 'm', displayName: 'M' }]; },
+      async close() {},
+    };
+  };
+  const metadata = new QoderMetadataSession();
+  await metadata.getAvailableModels(patAuth('isolated'), '/workspace');
+  await metadata.close();
+  assert.deepEqual(captured.settingSources, []);
+  assert.equal(captured.strictMcpConfig, true);
+  assert.deepEqual(captured.tools, []);
+  assert.deepEqual(captured.auth, { type: 'accessToken', accessToken: 'isolated' });
+  assert.equal(captured.cwd, '/workspace');
+  assert.equal(captured.permissionMode, 'auto');
+  assert.equal(captured.controlRequestTimeoutMs, 15_000);
 });

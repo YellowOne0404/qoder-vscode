@@ -13,7 +13,10 @@ let chatSession;
 let exitCode = 0;
 
 try {
-  const catalog = await metadataSession.getAvailableModels(pat, process.cwd());
+  const catalog = await metadataSession.getAvailableModels(
+    { auth: { type: 'accessToken', accessToken: pat }, identity: pat, source: 'pat' },
+    process.cwd(),
+  );
   const model = catalog.find(
     (candidate) =>
       candidate.value === requestedId && candidate.isEnabled !== false,

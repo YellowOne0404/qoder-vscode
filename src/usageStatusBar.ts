@@ -1,13 +1,13 @@
 import * as vscode from 'vscode';
+import type { QoderAuth } from './auth.js';
 import type { QoderModelProvider } from './provider.js';
-import type { TokenStore } from './tokenStore.js';
 import { usageSnapshotFromInfo, type UsageSnapshot } from './usagePresentation.js';
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const numberFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
 
 type UsageSource = Pick<QoderModelProvider, 'fetchUsage' | 'getCachedUsage' | 'onDidChangeUsage'>;
-type TokenSource = Pick<TokenStore, 'get'>;
+type AuthResolver = () => Promise<QoderAuth | undefined>;
 type State = 'loading' | 'loaded' | 'unavailable' | 'error';
 
 export class QoderUsageStatusBar implements vscode.Disposable {
@@ -24,8 +24,8 @@ export class QoderUsageStatusBar implements vscode.Disposable {
   public constructor(
     private readonly item: vscode.StatusBarItem,
     private readonly provider: UsageSource,
-    private readonly tokenStore: TokenSource,
-    private readonly workspaceCwd: () => string | undefined,
+    private readonly resolveAuth: AuthResolver,
+    private readonly metadataCwd: () => string,
   ) {
     this.item.command = 'qoderBridge.openControlCenter';
     this.render();
@@ -55,18 +55,18 @@ export class QoderUsageStatusBar implements vscode.Disposable {
     const requestId = ++this.requestId;
     const current = () => !this.disposed && requestId === this.requestId;
     try {
-      const pat = await this.tokenStore.get();
+      const credentials = await this.resolveAuth();
       if (!current()) return;
-      const cwd = this.workspaceCwd();
-      const identity = pat && cwd ? `${cwd}\u0000${pat}` : undefined;
+      const cwd = this.metadataCwd();
+      const identity = credentials ? `${cwd}\u0000${credentials.identity}` : undefined;
       if (identity !== this.identity) {
         this.identity = identity;
         this.snapshot = undefined;
         this.fetchedAt = undefined;
       }
-      if (!pat || !cwd) {
+      if (!credentials) {
         this.state = 'unavailable';
-        this.message = !pat ? '请先配置 Qoder PAT' : '请先打开一个工作区';
+        this.message = '请先登录 Qoder 或配置 PAT';
         this.render();
         return;
       }
@@ -74,9 +74,10 @@ export class QoderUsageStatusBar implements vscode.Disposable {
       this.state = 'loading';
       this.message = '正在读取 Qoder 用量';
       this.render();
-      const usage = await this.provider.fetchUsage(pat, cwd);
+      const usage = await this.provider.fetchUsage(credentials, cwd);
       if (!current()) return;
-      if (await this.tokenStore.get() !== pat || this.workspaceCwd() !== cwd) {
+      const latest = await this.resolveAuth();
+      if (!latest || latest.identity !== credentials.identity || this.metadataCwd() !== cwd) {
         if (current()) await this.reset();
         return;
       }
@@ -89,7 +90,7 @@ export class QoderUsageStatusBar implements vscode.Disposable {
         this.message = 'Qoder 未返回可用的配额明细';
       } else {
         this.snapshot = snapshot;
-        this.fetchedAt = this.provider.getCachedUsage(pat, cwd)?.fetchedAt ?? Date.now();
+        this.fetchedAt = this.provider.getCachedUsage(credentials, cwd)?.fetchedAt ?? Date.now();
         this.state = 'loaded';
         this.message = '';
       }

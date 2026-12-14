@@ -20,14 +20,23 @@ function fixture() {
   let fetch = async () => ({ userType: 'enterprise', orgResourcePackage: { cap: 10_000, remaining: 8_498 } });
   const provider = {
     onDidChangeUsage(fn) { listener = fn; return { dispose() { listener = undefined; } }; },
-    async fetchUsage(token, folder) {
-      const usage = await fetch(token, folder);
-      cached = { key: token + folder, usage, fetchedAt: 1_700_000_000_000 };
+    async fetchUsage(credentials, folder) {
+      const usage = await fetch(credentials, folder);
+      cached = { key: credentials.identity + folder, usage, fetchedAt: 1_700_000_000_000 };
       return usage;
     },
-    getCachedUsage(token, folder) { return cached?.key === token + folder ? cached : undefined; },
+    getCachedUsage(credentials, folder) {
+      return cached?.key === credentials.identity + folder ? cached : undefined;
+    },
   };
-  const bar = new QoderUsageStatusBar(item, provider, { async get() { return pat; } }, () => cwd);
+  const bar = new QoderUsageStatusBar(
+    item,
+    provider,
+    async () => pat
+      ? { auth: { type: 'accessToken', accessToken: pat }, identity: pat, source: 'pat' }
+      : undefined,
+    () => cwd,
+  );
   return {
     item, bar, provider,
     setPat(value) { pat = value; },
@@ -97,7 +106,12 @@ test('a usage event during the initial request updates the bar without re-fetchi
     getCachedUsage() { return cached; },
   };
   const item = { text: '', tooltip: '', show() {} };
-  const bar = new QoderUsageStatusBar(item, provider, { async get() { return 'test'; } }, () => '/workspace');
+  const bar = new QoderUsageStatusBar(
+    item,
+    provider,
+    async () => ({ auth: { type: 'accessToken', accessToken: 'test' }, identity: 'test', source: 'pat' }),
+    () => '/workspace',
+  );
   try {
     await bar.refresh();
     await new Promise((resolve) => setImmediate(resolve));
@@ -126,7 +140,7 @@ test('clears the old account immediately and rejects an in-flight stale response
   } finally { f.bar.dispose(); }
 });
 
-test('does not issue usage requests without an account or a workspace', async () => {
+test('does not issue usage requests without an account', async () => {
   const f = fixture();
   let calls = 0;
   try {
@@ -134,10 +148,6 @@ test('does not issue usage requests without an account or a workspace', async ()
     f.setPat(undefined);
     await f.bar.reset();
     assert.match(f.item.tooltip, /PAT/);
-    f.setPat('token-a');
-    f.setCwd(undefined);
-    await f.bar.reset();
-    assert.match(f.item.tooltip, /工作区/);
     assert.equal(calls, 0);
   } finally { f.bar.dispose(); }
 });

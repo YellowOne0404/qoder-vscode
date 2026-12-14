@@ -30,7 +30,8 @@ test('native stream drains buffered final output before EOF', async () => {
     async close() {},
   });
   const session = new NativeQoderSession({
-    pat: 'fixture-token', cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
+    credentials: { auth: { type: 'accessToken', accessToken: 'fixture-token' }, identity: 'fixture-token', source: 'pat' },
+    cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
     prompt: 'fixture', nativeTools: [], sdkIdleTimeoutMs: 100,
   });
   const output = [];
@@ -48,7 +49,8 @@ test('native EOF without a result still fails instead of reporting success', asy
     async close() {},
   });
   const session = new NativeQoderSession({
-    pat: 'fixture-token', cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
+    credentials: { auth: { type: 'accessToken', accessToken: 'fixture-token' }, identity: 'fixture-token', source: 'pat' },
+    cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
     prompt: 'fixture', nativeTools: [], sdkIdleTimeoutMs: 100,
   });
   try {
@@ -66,7 +68,8 @@ test('a late transport error does not erase an already buffered final result', a
     async close() {},
   });
   const session = new NativeQoderSession({
-    pat: 'fixture-token', cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
+    credentials: { auth: { type: 'accessToken', accessToken: 'fixture-token' }, identity: 'fixture-token', source: 'pat' },
+    cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
     prompt: 'fixture', nativeTools: [], sdkIdleTimeoutMs: 100,
   });
   const output = [];
@@ -85,7 +88,8 @@ test('cancellation discards messages buffered at a graceful EOF', async () => {
     async close() {},
   });
   const session = new NativeQoderSession({
-    pat: 'fixture-token', cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
+    credentials: { auth: { type: 'accessToken', accessToken: 'fixture-token' }, identity: 'fixture-token', source: 'pat' },
+    cwd: process.cwd(), model: 'ultimate', maxTurns: 2,
     prompt: 'fixture', nativeTools: [], sdkIdleTimeoutMs: 100,
   });
   await new Promise(resolve => setImmediate(resolve));

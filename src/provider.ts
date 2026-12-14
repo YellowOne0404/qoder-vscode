@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import {
-  accessToken,
   query,
   type Query,
   type SDKMessage,
@@ -17,6 +16,8 @@ import {
   type QoderModelDescriptor,
 } from './modelCatalog.js';
 import { QoderMetadataSession } from './modelCatalogService.js';
+import { metadataCwd } from './workspaceCwd.js';
+import { patBackup, resolveAuth, type QoderAuth } from './auth.js';
 import {
   estimateTokens,
   hasImageInput,
@@ -246,7 +247,13 @@ export class QoderModelProvider
     if (token.isCancellationRequested) {
       return [];
     }
-    return (await this.getModels(false)).models;
+    const cached = this.cachedModels;
+    if (cached && Date.now() < this.cacheExpiresAt) {
+      return cached;
+    }
+    // Answer the picker immediately; a cold catalog load must not block it.
+    void this.getModels(true).then(() => this.changeEmitter.fire(), () => undefined);
+    return cached ?? deduplicateModels(fallbackModelDescriptors());
   }
 
   /** Clear the cache, reload the account catalog, and notify VS Code. */
@@ -273,13 +280,12 @@ export class QoderModelProvider
   }
 
   public async fetchUsage(
-    pat: string,
+    credentials: QoderAuth,
     cwd: string,
     options: { readonly force?: boolean } = {},
   ): Promise<UsageInfo | null> {
-    const key = `${cwd}\u0000${pat}`;
-    const currentPat = await this.tokenStore.get();
-    if (this.disposed || pat !== currentPat) return null;
+    const key = `${cwd}\u0000${credentials.identity}`;
+    if (this.disposed || credentials.identity !== await this.currentIdentity()) return null;
     this.selectMetadataAccount(key);
     const generation = this.metadataGeneration;
     const force = options.force === true;
@@ -296,10 +302,10 @@ export class QoderModelProvider
       return this.usageInFlight.promise;
     }
 
-    const promise = this.metadataSession.getUsageInfo(pat, cwd)
+    const promise = this.metadataSession.getUsageInfo(credentials, cwd)
       .then(async (usage) => {
-        const currentPat = await this.tokenStore.get();
-        if (this.disposed || generation !== this.metadataGeneration || pat !== currentPat) return null;
+        if (this.disposed || generation !== this.metadataGeneration ||
+            credentials.identity !== await this.currentIdentity()) return null;
         this.usageCache = { key, usage, fetchedAt: Date.now() };
         this.usageEmitter.fire();
         return usage;
@@ -312,13 +318,17 @@ export class QoderModelProvider
   }
 
   public getCachedUsage(
-    pat: string,
+    credentials: QoderAuth,
     cwd: string,
   ): { readonly usage: UsageInfo | null; readonly fetchedAt: number } | undefined {
     const cached = this.usageCache;
-    return cached?.key === `${cwd}\u0000${pat}`
+    return cached?.key === `${cwd}\u0000${credentials.identity}`
       ? { usage: cached.usage, fetchedAt: cached.fetchedAt }
       : undefined;
+  }
+
+  private async currentIdentity(): Promise<string | undefined> {
+    return (await resolveAuth(this.tokenStore, readConfig().authMode))?.identity;
   }
 
   public async provideLanguageModelChatResponse(
@@ -330,10 +340,10 @@ export class QoderModelProvider
   ): Promise<void> {
     const todoSync = todoSyncResult(messages);
     if (todoSync?.phase === 'restore') messages = withoutTodoSync(messages);
-    const pat = await this.tokenStore.get();
-    if (!pat) {
+    const credentials = await resolveAuth(this.tokenStore, readConfig().authMode);
+    if (!credentials) {
       throw new Error(
-        'Qoder PAT is not configured. Run "Qoder: Set Personal Access Token" first.',
+        'Qoder is not authenticated. Sign in with qodercli locally or run "Qoder: Set Personal Access Token".',
       );
     }
     if (!vscode.workspace.isTrusted) {
@@ -448,7 +458,7 @@ export class QoderModelProvider
         return;
       }
       await this.startNativeSession(
-        pat,
+        credentials,
         workspaceFolder.uri.fsPath,
         modelOptions,
         model.maxInputTokens,
@@ -482,7 +492,7 @@ export class QoderModelProvider
           ),
         ),
         options: {
-          auth: accessToken(pat),
+          auth: credentials.auth,
           cwd: workspaceFolder.uri.fsPath,
           model: modelOptions.model,
           extraArgs: modelOptions.extraArgs
@@ -598,7 +608,7 @@ export class QoderModelProvider
   }
 
   private async startNativeSession(
-    pat: string,
+    credentials: QoderAuth,
     cwd: string,
     modelOptions: ReturnType<typeof buildModelQueryOptions>,
     maxInputTokens: number,
@@ -610,7 +620,7 @@ export class QoderModelProvider
     diagnostics: BridgeDiagnostics,
   ): Promise<void> {
     const session = new NativeQoderSession({
-      pat,
+      credentials,
       cwd,
       model: modelOptions.model,
       extraArgs: modelOptions.extraArgs,
@@ -750,11 +760,11 @@ export class QoderModelProvider
     force: boolean,
     allowNetwork = true,
   ): Promise<CatalogLoadResult> {
-    const pat = await this.tokenStore.get();
-    const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    this.selectMetadataAccount(pat && cwd ? `${cwd}\u0000${pat}` : undefined);
+    const credentials = await resolveAuth(this.tokenStore, readConfig().authMode);
+    const cwd = metadataCwd();
+    this.selectMetadataAccount(credentials ? `${cwd}\u0000${credentials.identity}` : undefined);
     const generation = this.metadataGeneration;
-    if (this.disposed || !pat || !cwd) {
+    if (this.disposed || !credentials) {
       return { models: deduplicateModels(fallbackModelDescriptors()), loadedFromQoder: false };
     }
     const now = Date.now();
@@ -776,11 +786,10 @@ export class QoderModelProvider
       return this.inFlight;
     }
 
-    const promise = this.loadModels(pat, cwd)
+    const promise = this.loadModels(credentials, cwd)
       .then(async (result) => {
-        const currentPat = await this.tokenStore.get();
         if (this.disposed || generation !== this.metadataGeneration ||
-            pat !== currentPat) {
+            credentials.identity !== await this.currentIdentity()) {
           return this.getModels(false, false);
         }
         this.cachedModels = result.models;
@@ -812,24 +821,38 @@ export class QoderModelProvider
     void this.metadataSession.close();
   }
 
-  private async loadModels(pat: string, cwd: string): Promise<CatalogLoadResult> {
-    try {
-      const catalog = await this.metadataSession.getAvailableModels(
-        pat,
-        cwd,
-      );
-      const models = deduplicateModels(catalogToDescriptors(catalog));
-      if (models.length > 0) {
-        return { models, loadedFromQoder: true };
-      }
-    } catch {
-      // Keep the provider visible even if the account catalog is temporarily
-      // unavailable. The next refresh retries the live catalog.
+  private async loadModels(credentials: QoderAuth, cwd: string): Promise<CatalogLoadResult> {
+    const live = await this.tryLiveCatalog(credentials, cwd);
+    if (live) return live;
+    const backup = await patBackup(this.tokenStore, credentials);
+    if (backup) {
+      const retried = await this.tryLiveCatalog(backup, cwd);
+      if (retried) return retried;
     }
-
     return {
       models: deduplicateModels(fallbackModelDescriptors()),
       loadedFromQoder: false,
     };
+  }
+
+  private async tryLiveCatalog(
+    credentials: QoderAuth,
+    cwd: string,
+  ): Promise<CatalogLoadResult | undefined> {
+    try {
+      const catalog = await this.metadataSession.getAvailableModels(credentials, cwd);
+      const models = deduplicateModels(catalogToDescriptors(catalog));
+      if (models.length > 0) {
+        return { models, loadedFromQoder: true };
+      }
+    } catch (error) {
+      // Keep the provider visible even if the account catalog is temporarily
+      // unavailable. The next refresh retries the live catalog.
+      new BridgeDiagnostics(readConfig().debugLogging, this.diagnosticWriter).event(
+        'catalog_load_failed',
+        { status: 'failed', source: credentials.source, ...errorMetadata(error) },
+      );
+    }
+    return undefined;
   }
 }

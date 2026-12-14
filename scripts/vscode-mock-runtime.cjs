@@ -1,3 +1,10 @@
+// Keep auth resolution away from the developer's real qodercli sign-in so tests
+// stay deterministic and never reach the network.
+process.env.QODER_CONFIG_DIR = require('node:path').join(
+  require('node:os').tmpdir(),
+  'qoder-bridge-test-no-local-login',
+);
+
 class LanguageModelTextPart {
   constructor(value) {
     this.value = value;

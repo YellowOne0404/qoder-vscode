@@ -1,10 +1,10 @@
 import {
-  accessToken,
   query,
   type ModelInfo,
   type Query,
   type UsageInfo,
 } from '@qoder-ai/qoder-agent-sdk';
+import type { QoderAuth } from './auth.js';
 import { holdSessionOpen } from './sdkSession.js';
 
 // Metadata requests should fail visibly instead of leaving the control center
@@ -29,10 +29,10 @@ export class QoderMetadataSession {
   private readonly closedSessions = new WeakSet<Query>();
 
   public async getAvailableModels(
-    pat: string,
+    credentials: QoderAuth,
     cwd: string,
   ): Promise<ModelInfo[]> {
-    const session = await this.ensureSession(pat, cwd);
+    const session = await this.ensureSession(credentials, cwd);
     try {
       return await session.getAvailableModels({ fetchStrategy: 'live' });
     } catch (error) {
@@ -42,10 +42,10 @@ export class QoderMetadataSession {
   }
 
   public async getUsageInfo(
-    pat: string,
+    credentials: QoderAuth,
     cwd: string,
   ): Promise<UsageInfo | null> {
-    const session = await this.ensureSession(pat, cwd);
+    const session = await this.ensureSession(credentials, cwd);
     try {
       return await session.getUsageInfo();
     } catch (error) {
@@ -76,17 +76,22 @@ export class QoderMetadataSession {
     }
   }
 
-  private ensureSession(pat: string, cwd: string): Promise<Query> {
-    const key = `${cwd}\u0000${pat}`;
+  private ensureSession(credentials: QoderAuth, cwd: string): Promise<Query> {
+    const key = `${cwd}\u0000${credentials.identity}`;
     if (this.connection?.key === key) return this.connection.ready;
     void this.close();
     const session = query({
       prompt: holdSessionOpen(),
       options: {
-        auth: accessToken(pat),
+        auth: credentials.auth,
         cwd,
         permissionMode: 'auto',
         controlRequestTimeoutMs: METADATA_CONTROL_REQUEST_TIMEOUT_MS,
+        // Catalog and usage come from account HTTP endpoints; local plugins and
+        // MCP servers only slow down initialization.
+        tools: [],
+        settingSources: [],
+        strictMcpConfig: true,
       },
     });
     const connection: MetadataConnection = {
@@ -114,12 +119,12 @@ export class QoderMetadataSession {
 
 /** One-shot helper for CLI smoke tests. Extension code should reuse a session. */
 export async function fetchModelCatalog(
-  pat: string,
+  credentials: QoderAuth,
   cwd: string,
 ): Promise<ModelInfo[]> {
   const session = new QoderMetadataSession();
   try {
-    return await session.getAvailableModels(pat, cwd);
+    return await session.getAvailableModels(credentials, cwd);
   } finally {
     await session.close();
   }

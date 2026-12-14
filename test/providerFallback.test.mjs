@@ -188,7 +188,7 @@ test('native session isolates its MCP tools from local Qoder settings', async ()
     };
   };
   const session = new NativeQoderSession({
-    pat: 'fake-token',
+    credentials: { auth: { type: 'accessToken', accessToken: 'fake-token' }, identity: 'fake-token', source: 'pat' },
     cwd: process.cwd(),
     model: 'ultimate',
     maxTurns: 3,

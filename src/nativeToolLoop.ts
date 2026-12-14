@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import {
-  accessToken,
   createSdkMcpServer,
   query,
   tool,
@@ -10,6 +9,7 @@ import {
   type SDKUserMessage,
 } from '@qoder-ai/qoder-agent-sdk';
 import { z } from 'zod';
+import type { QoderAuth } from './auth.js';
 import type { QoderPromptInput } from './messageAdapter.js';
 import type { NativeToolDescriptor } from './nativeToolPolicy.js';
 import { imageDataFromUnknown } from './referenceAdapter.js';
@@ -75,7 +75,7 @@ interface CallToolResult {
 }
 
 interface NativeSessionOptions {
-  readonly pat: string;
+  readonly credentials: QoderAuth;
   readonly cwd: string;
   readonly model: string;
   readonly extraArgs?: Readonly<Record<string, string | null>>;
@@ -760,7 +760,7 @@ export class NativeQoderSession {
     this.q = query({
       prompt: buildNativePrompt(options.prompt),
       options: {
-        auth: accessToken(options.pat),
+        auth: options.credentials.auth,
         cwd: options.cwd,
         model: options.model,
         extraArgs: options.extraArgs ? { ...options.extraArgs } : undefined,

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { AuthMode } from './auth.js';
 import { DEFAULT_MAX_INLINE_REFERENCE_CHARS } from './referenceAdapter.js';
 import { DEFAULT_SDK_IDLE_TIMEOUT_MS } from './sdkIdleTimeout.js';
 
@@ -19,6 +20,7 @@ export interface ModelOverride {
 }
 
 export interface BridgeConfig {
+  readonly authMode: AuthMode;
   readonly modelOverrides: Readonly<Record<string, ModelOverride>>;
   readonly maxTurns: number;
   readonly includePartialMessages: boolean;
@@ -130,7 +132,13 @@ export function readConfig(): BridgeConfig {
     ),
   );
 
+  const configuredAuthMode = configuration.get<string>('authMode', 'auto');
+  const authMode: AuthMode = configuredAuthMode === 'local' || configuredAuthMode === 'pat'
+    ? configuredAuthMode
+    : 'auto';
+
   return {
+    authMode,
     modelOverrides,
     maxTurns,
     includePartialMessages: configuration.get<boolean>(

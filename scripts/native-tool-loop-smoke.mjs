@@ -42,7 +42,7 @@ const readmePath = `${cwd}/README.md`;
 
 async function createSession(prompt) {
   return new NativeQoderSession({
-    pat,
+    credentials: { auth: { type: 'accessToken', accessToken: pat }, identity: pat, source: 'pat' },
     cwd,
     model: process.env.QODER_SMOKE_MODEL?.trim() || 'qmodel_38max',
     extraArgs: { 'context-window': '1000000' },

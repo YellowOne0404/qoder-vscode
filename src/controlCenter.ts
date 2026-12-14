@@ -8,13 +8,15 @@ import {
 import type { QoderModelProvider } from './provider.js';
 import type { QoderModelInformation } from './modelInformation.js';
 import { TokenStore } from './tokenStore.js';
+import { metadataCwd, workspaceCwd } from './workspaceCwd.js';
+import { resolveAuth } from './auth.js';
 import {
   usageSnapshotFromInfo,
   type UsageSnapshot,
 } from './usagePresentation.js';
 
 const GITHUB_REPOSITORY_URL =
-  'https://github.com/qianxunslimg/qoder-vscode-bridge';
+  'https://github.com/YellowOne0404/qoder-vscode';
 
 type SettingKey =
   | 'maxTurns'
@@ -34,6 +36,7 @@ interface ControlCenterMessage {
 interface ControlCenterState {
   readonly extensionVersion: string;
   readonly patConfigured: boolean;
+  readonly authSource: 'qodercli' | 'pat' | 'none';
   readonly workspace: string | undefined;
   readonly loadedFromQoder: boolean;
   readonly catalogStatus: 'idle' | 'loading' | 'loaded' | 'error';
@@ -237,6 +240,7 @@ export class QoderControlCenter implements vscode.Disposable {
       void this.postState({
         ...previous,
         patConfigured: false,
+        authSource: 'none',
         loadedFromQoder: false,
         catalogStatus: 'loading',
         catalogMessage: undefined,
@@ -437,10 +441,11 @@ export class QoderControlCenter implements vscode.Disposable {
   private async state(allowNetwork = true): Promise<ControlCenterState> {
     const snapshot = await this.provider.getCatalogSnapshot(false, allowNetwork);
     const config = readConfig();
-    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const workspace = workspaceCwd();
     return {
       extensionVersion: packageVersion(),
       patConfigured: Boolean(await this.tokenStore.get()),
+      authSource: (await resolveAuth(this.tokenStore, config.authMode))?.source ?? 'none',
       workspace,
       loadedFromQoder: snapshot.loadedFromQoder,
       catalogStatus: this.catalogStatus,
@@ -510,9 +515,8 @@ export class QoderControlCenter implements vscode.Disposable {
       this.catalogStatus = next.loadedFromQoder ? 'loaded' : 'error';
       this.catalogMessage = next.loadedFromQoder
         ? '目录已更新'
-        : !next.patConfigured ? '请先配置 Qoder PAT'
-          : !next.workspace ? '请先打开一个工作区'
-            : '目录读取失败，当前显示备用模型，可重试';
+        : next.authSource === 'none' ? '请先登录 Qoder 或配置 PAT'
+          : '目录读取失败，当前显示备用模型，可重试';
       const previous = this.latestState;
       await this.postState({
         ...next,
@@ -551,18 +555,16 @@ export class QoderControlCenter implements vscode.Disposable {
       usageMessage: '正在读取 Qoder 用量…',
     });
 
-    const pat = await this.tokenStore.get();
+    const credentials = await resolveAuth(this.tokenStore, readConfig().authMode);
     if (!isCurrent()) {
       return;
     }
-    const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    if (!pat || !cwd) {
+    const cwd = metadataCwd();
+    if (!credentials) {
       await this.postState({
         ...current,
         usageStatus: 'unavailable',
-        usageMessage: !pat
-          ? '请先配置 Qoder PAT'
-          : '请先打开一个工作区',
+        usageMessage: '请先登录 Qoder 或配置 PAT',
       });
       return;
     }
@@ -572,7 +574,7 @@ export class QoderControlCenter implements vscode.Disposable {
     if (options.refreshCatalog) void this.refreshCatalog(false);
 
     try {
-      const usage = await this.provider.fetchUsage(pat, cwd, {
+      const usage = await this.provider.fetchUsage(credentials, cwd, {
         force: options.forceUsage,
       });
       if (!isCurrent()) {
@@ -827,11 +829,13 @@ export class QoderControlCenter implements vscode.Disposable {
         return !query || haystack.includes(query.toLowerCase());
       });
       const totalModels = (state.models || []).length;
-      const verified = state.patConfigured && state.loadedFromQoder && state.catalogStatus !== 'error';
+      const authenticated = state.authSource !== 'none';
+      const sourceLabel = state.authSource === 'qodercli' ? '本机登录' : 'PAT';
+      const verified = authenticated && state.loadedFromQoder && state.catalogStatus !== 'error';
       const connectionLabel = state.catalogStatus === 'loading' ? '验证中…'
-        : !state.patConfigured ? '未配置'
-          : verified ? '已验证'
-            : state.catalogStatus === 'error' ? '连接未验证' : 'PAT 已配置';
+        : !authenticated ? '未认证'
+          : verified ? '已验证 · ' + sourceLabel
+            : state.catalogStatus === 'error' ? '连接未验证 · ' + sourceLabel : sourceLabel + ' 已配置';
       const active = document.activeElement;
       const focusedSearch = active?.dataset?.search === 'models';
       const selection = focusedSearch ? [active.selectionStart, active.selectionEnd] : undefined;

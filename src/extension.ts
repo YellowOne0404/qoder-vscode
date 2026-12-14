@@ -4,10 +4,9 @@ import { registerQoderReadFileTool } from './nativeReadFileTool.js';
 import { TokenStore } from './tokenStore.js';
 import { QoderControlCenter } from './controlCenter.js';
 import { QoderUsageStatusBar } from './usageStatusBar.js';
-
-function workspaceCwd(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-}
+import { metadataCwd } from './workspaceCwd.js';
+import { resolveAuth } from './auth.js';
+import { readConfig } from './config.js';
 
 export function activate(context: vscode.ExtensionContext): void {
   const tokenStore = new TokenStore(context.secrets);
@@ -20,7 +19,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.StatusBarAlignment.Right,
     100,
   );
-  const usageStatus = new QoderUsageStatusBar(statusBar, provider, tokenStore, workspaceCwd);
+  const usageStatus = new QoderUsageStatusBar(
+    statusBar,
+    provider,
+    () => resolveAuth(tokenStore, readConfig().authMode),
+    metadataCwd,
+  );
   usageStatus.start();
 
   registerQoderReadFileTool(context);
@@ -96,23 +100,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('qoderBridge.showUsage', async () => {
-      const pat = await tokenStore.get();
-      const cwd = workspaceCwd();
-      if (!pat) {
+      const credentials = await resolveAuth(tokenStore, readConfig().authMode);
+      const cwd = metadataCwd();
+      if (!credentials) {
         void vscode.window.showWarningMessage(
-          'Configure a Qoder PAT before checking usage.',
-        );
-        return;
-      }
-      if (!cwd) {
-        void vscode.window.showWarningMessage(
-          'Open a workspace folder before checking Qoder usage.',
+          'Sign in to Qoder locally or configure a PAT before checking usage.',
         );
         return;
       }
 
       try {
-        const usage = await provider.fetchUsage(pat, cwd);
+        const usage = await provider.fetchUsage(credentials, cwd);
         if (!usage) {
           void vscode.window.showWarningMessage(
             'Qoder did not return usage information for this session.',

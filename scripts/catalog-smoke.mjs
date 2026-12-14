@@ -6,7 +6,10 @@ if (!pat) {
   process.exit(2);
 }
 
-const models = await fetchModelCatalog(pat, process.cwd());
+const models = await fetchModelCatalog(
+  { auth: { type: 'accessToken', accessToken: pat }, identity: pat, source: 'pat' },
+  process.cwd(),
+);
 const enabled = models.filter((model) => model.isEnabled !== false);
 const expected = ['qmodel_38max', 'dmodel', 'kmodel'];
 const missing = expected.filter(
