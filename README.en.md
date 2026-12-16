@@ -32,13 +32,23 @@ npm run package
 
 ## First run
 
-1. Make sure this machine is signed in with `qodercli login`; the extension prefers local Qoder CLI credentials by default.
-2. If local sign-in is unavailable, run `Qoder: Set Personal Access Token` to configure a PAT; it is stored in VS Code SecretStorage.
-3. Open Chat and choose a model under `Qoder`.
-4. Run `Qoder: Refresh Model Catalog` when the model list is stale.
-5. Run `Qoder: Open Control Center` to inspect usage and model capabilities.
+1. Run `Qoder: Set Up Qoder CLI` from the Command Palette. The extension detects the local Qoder CLI and guides you through installation and sign-in.
+2. If Qoder CLI is missing, confirm the prompt to run the official installer in a VS Code terminal; setup continues automatically after installation.
+3. If you are signed out or local sign-in validation fails, the extension opens `qodercli login` and continues after it detects new credentials and validates the account.
+4. If local sign-in is unavailable, run `Qoder: Set Personal Access Token` to configure a PAT; it is stored in VS Code SecretStorage.
+5. Open Chat and choose a model under `Qoder`.
+6. Run `Qoder: Refresh Model Catalog` when the model list is stale.
+7. Run `Qoder: Open Control Center` to inspect usage, model capabilities, and Qoder CLI status.
 
 There is no need to type `@qoder`. Run `Qoder: Clear Personal Access Token` to remove the token.
+
+### Qoder CLI automatic setup
+
+- The extension checks `QODERCLI_PATH`, the default per-user install location, and `PATH` for Qoder CLI.
+- Windows runs `irm https://qoder.com/install.ps1 | iex` in PowerShell.
+- macOS / Linux runs `curl -fsSL https://qoder.com/install | bash`.
+- Sign-in detection uses only credential-file presence and file metadata; it never reads or logs credential contents.
+- Cancelling, timing out, or failing validation stops setup. Rerun `Qoder: Set Up Qoder CLI` at any time, or use a PAT instead.
 
 ## What it supports
 
@@ -82,7 +92,8 @@ Search for `Qoder Bridge` in VS Code Settings or edit user settings directly.
 
 ## Troubleshooting
 
-- **Empty model catalog:** sign in locally with `qodercli login` or configure a PAT with `Qoder: Set Personal Access Token`, then run `Qoder: Refresh Model Catalog`.
+- **Empty model catalog:** run `Qoder: Set Up Qoder CLI` to install, sign in, and validate, or run `qodercli login` manually. You can also run `Qoder: Set Personal Access Token` to configure a PAT, then run `Qoder: Refresh Model Catalog`.
+- **Qoder CLI not found:** rerun `Qoder: Set Up Qoder CLI` to detect it again. For a custom install location, set `QODERCLI_PATH` and restart VS Code.
 - **Missing images or references:** use a vision-capable model; whole-file references depend on VS Code's `read_file` tool, and the fallback cannot read outside the workspace.
 - **Long-running tools:** increase `qoderBridge.nativeToolResultTimeoutMs` for slow host tools, or adjust `qoderBridge.sdkIdleTimeoutMs` for a silent model stream. Enable debug logging to inspect the wait boundary.
 - **`session expired`:** wait for or cancel the running host tool, then use Chat's retry action.

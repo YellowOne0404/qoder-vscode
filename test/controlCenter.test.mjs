@@ -5,8 +5,9 @@ import { createRequire } from 'node:module';
 
 import '../scripts/vscode-mock-require.cjs';
 
-const { QoderControlCenter } = await import('../out/controlCenter.js');
 const vscode = createRequire(import.meta.url)('vscode');
+vscode.commands = { async executeCommand() {} };
+const { QoderControlCenter } = await import('../out/controlCenter.js');
 
 function webview(center) {
   const handlers = {};
@@ -81,6 +82,7 @@ test('the main page keeps account and usage controls without exposing runtime sw
   const view = webview(center);
   view.dispatch('window:message', { data: { type: 'state', state: {
     patConfigured: true, loadedFromQoder: true, catalogStatus: 'loaded',
+    cliInstalled: true, cliLoggedIn: false,
     extensionVersion: '1.0.6', models: [{ id: 'a', name: 'A' }],
     config: { nativeToolLoop: true }, usageStatus: 'loaded',
     usage: { source: 'organization', plan: 'enterprise', primary: { total: 10_000, used: 1_502, remaining: 8_498, unit: 'credits', percentage: 15.02 } },
@@ -91,6 +93,8 @@ test('the main page keeps account and usage controls without exposing runtime sw
   assert.match(markup, /组织资源包/);
   assert.match(markup, /1,502/);
   assert.match(markup, /模型目录/);
+  assert.match(markup, /Qoder CLI 已安装 · 未登录/);
+  assert.match(markup, /data-action="setupQoderCli">登录 Qoder CLI/);
   assert.doesNotMatch(markup, /data-setting=|最大轮数|工具超时|模型无响应|活动摘要|调试日志/);
   assert.doesNotMatch(markup, /1\.0\.6/);
   assert.doesNotMatch(view.html, /data-action="openLog"|打开日志/);
@@ -158,6 +162,16 @@ test('a failed catalog refresh becomes retryable and preserves the usage panel',
   await center.handleMessage({ type: 'refreshModels' });
   assert.equal(states.at(-1).catalogStatus, 'loaded');
   assert.equal(states.at(-1).usage, usage);
+});
+
+test('the CLI setup action invokes the extension setup command', async (t) => {
+  const calls = [];
+  t.mock.method(vscode.commands, 'executeCommand', async (...args) => {
+    calls.push(args);
+  });
+  const center = new QoderControlCenter({}, {}, {});
+  await center.handleMessage({ type: 'setupQoderCli' });
+  assert.deepEqual(calls, [['qoderBridge.setupQoderCli']]);
 });
 
 test('settings write errors are shown without removing the page', async (t) => {

@@ -10,6 +10,7 @@ import type { QoderModelInformation } from './modelInformation.js';
 import { TokenStore } from './tokenStore.js';
 import { metadataCwd, workspaceCwd } from './workspaceCwd.js';
 import { resolveAuth } from './auth.js';
+import { getQoderCliStatus } from './qoderCli.js';
 import {
   usageSnapshotFromInfo,
   type UsageSnapshot,
@@ -37,6 +38,8 @@ interface ControlCenterState {
   readonly extensionVersion: string;
   readonly patConfigured: boolean;
   readonly authSource: 'qodercli' | 'pat' | 'none';
+  readonly cliInstalled: boolean;
+  readonly cliLoggedIn: boolean;
   readonly workspace: string | undefined;
   readonly loadedFromQoder: boolean;
   readonly catalogStatus: 'idle' | 'loading' | 'loaded' | 'error';
@@ -270,6 +273,16 @@ export class QoderControlCenter implements vscode.Disposable {
       case 'refreshUsage':
         void this.sendStateWithUsage({ refreshCatalog: false, forceUsage: true });
         return;
+      case 'setupQoderCli':
+        this.usageRequestId += 1;
+        this.catalogRequestId += 1;
+        this.catalogStatus = 'idle';
+        this.catalogMessage = undefined;
+        await vscode.commands.executeCommand('qoderBridge.setupQoderCli');
+        this.latestState = undefined;
+        await this.sendState(false);
+        void this.sendStateWithUsage({ refreshCatalog: true, forceUsage: true });
+        return;
       case 'setPat':
         this.usageRequestId += 1;
         this.catalogRequestId += 1;
@@ -442,10 +455,13 @@ export class QoderControlCenter implements vscode.Disposable {
     const snapshot = await this.provider.getCatalogSnapshot(false, allowNetwork);
     const config = readConfig();
     const workspace = workspaceCwd();
+    const cli = getQoderCliStatus();
     return {
       extensionVersion: packageVersion(),
       patConfigured: Boolean(await this.tokenStore.get()),
       authSource: (await resolveAuth(this.tokenStore, config.authMode))?.source ?? 'none',
+      cliInstalled: cli.installed,
+      cliLoggedIn: cli.loggedIn,
       workspace,
       loadedFromQoder: snapshot.loadedFromQoder,
       catalogStatus: this.catalogStatus,
@@ -839,9 +855,15 @@ export class QoderControlCenter implements vscode.Disposable {
       const active = document.activeElement;
       const focusedSearch = active?.dataset?.search === 'models';
       const selection = focusedSearch ? [active.selectionStart, active.selectionEnd] : undefined;
+      const cliLabel = !state.cliInstalled
+        ? 'Qoder CLI 未安装'
+        : state.cliLoggedIn ? 'Qoder CLI 已安装 · 已登录' : 'Qoder CLI 已安装 · 未登录';
+      const cliButtonLabel = !state.cliInstalled
+        ? '安装 Qoder CLI'
+        : state.cliLoggedIn ? '重新验证 Qoder CLI' : '登录 Qoder CLI';
       document.getElementById('app').innerHTML =
-        '<section class="section account"><div class="account-title"><h2>账号</h2><span class="status"><span class="dot ' + (verified ? 'good' : '') + '"></span>' + connectionLabel + '</span></div>' +
-          '<div class="actions"><button data-action="setPat">' + (state.patConfigured ? '更换 PAT' : '配置 PAT') + '</button>' + (state.patConfigured ? '<button class="danger" data-action="clearPat">清除 PAT</button>' : '') + '</div></section>' +
+        '<section class="section account"><div class="account-title"><h2>账号</h2><span class="status"><span class="dot ' + (verified ? 'good' : '') + '"></span>' + connectionLabel + '</span><span class="subtitle">' + cliLabel + '</span></div>' +
+          '<div class="actions"><button data-action="setupQoderCli">' + cliButtonLabel + '</button><button data-action="setPat">' + (state.patConfigured ? '更换 PAT' : '配置 PAT') + '</button>' + (state.patConfigured ? '<button class="danger" data-action="clearPat">清除 PAT</button>' : '') + '</div></section>' +
         (config.nativeToolLoop === false ? '<div class="notice warn">工具调用已关闭，可在高级设置中启用。</div>' : '') +
         '<section class="section"><div class="section-head"><h2>用量</h2><div class="usage-actions">' + usageStateLabel + '<button class="usage-refresh" data-action="refreshUsage"' + (usageLoading ? ' disabled' : '') + '>' + usageButtonLabel + '</button></div></div>' + usageMarkup(state) + '</section>' +
         '<section class="section"><div class="section-head"><h2>模型目录<span class="model-count">' + totalModels + ' 个</span></h2><div class="actions"><button data-action="refreshModels">刷新</button><input type="search" placeholder="搜索名称或 ID" value="' + escapeHtml(query) + '" data-search="models" /></div></div>' +

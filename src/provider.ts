@@ -343,7 +343,7 @@ export class QoderModelProvider
     const credentials = await resolveAuth(this.tokenStore, readConfig().authMode);
     if (!credentials) {
       throw new Error(
-        'Qoder is not authenticated. Sign in with qodercli locally or run "Qoder: Set Personal Access Token".',
+        'Qoder is not authenticated. Run "Qoder: Set Up Qoder CLI" to install and sign in, or run "Qoder: Set Personal Access Token".',
       );
     }
     if (!vscode.workspace.isTrusted) {

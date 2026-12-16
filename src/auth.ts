@@ -1,7 +1,5 @@
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { accessToken, qodercliAuth, type AuthOptions } from '@qoder-ai/qoder-agent-sdk';
+import { localLoginAvailable } from './qoderCli.js';
 
 export type AuthMode = 'auto' | 'local' | 'pat';
 export type AuthSource = 'qodercli' | 'pat';
@@ -13,15 +11,6 @@ export interface QoderAuth {
 }
 
 type TokenSource = { get(): PromiseLike<string | undefined> };
-
-function localLoginAvailable(): boolean {
-  const dir = process.env.QODER_CONFIG_DIR ?? path.join(os.homedir(), '.qoder');
-  try {
-    return fs.statSync(path.join(dir, 'qoder-cli-credentials.json')).isFile();
-  } catch {
-    return false;
-  }
-}
 
 function fromPat(pat: string): QoderAuth {
   return { auth: accessToken(pat), identity: pat, source: 'pat' };

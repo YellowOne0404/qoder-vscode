@@ -32,13 +32,23 @@ npm run package
 
 ## 开始使用
 
-1. 确保本机已执行 `qodercli login` 完成 Qoder 登录；扩展默认优先复用本机登录凭据。
-2. 如果无法使用本机登录，执行 `Qoder: Set Personal Access Token` 配置 PAT；令牌会保存到 VS Code SecretStorage。
-3. 打开 Chat，在模型选择器中选择 `Qoder` 下的模型。
-4. 需要更新模型列表时执行 `Qoder: Refresh Model Catalog`。
-5. 执行 `Qoder: Open Control Center` 查看用量和模型能力。
+1. 在命令面板执行 `Qoder: Set Up Qoder CLI`。扩展会检测本机 Qoder CLI，并引导完成安装和登录。
+2. 未安装 Qoder CLI 时，确认后会在 VS Code 终端运行官方安装脚本；安装完成后自动继续。
+3. 未登录或登录验证失败时，扩展会打开 `qodercli login`；检测到新的登录凭据并通过账号验证后自动继续。
+4. 如果无法使用本机登录，执行 `Qoder: Set Personal Access Token` 配置 PAT；令牌会保存到 VS Code SecretStorage。
+5. 打开 Chat，在模型选择器中选择 `Qoder` 下的模型。
+6. 需要更新模型列表时执行 `Qoder: Refresh Model Catalog`。
+7. 执行 `Qoder: Open Control Center` 查看用量、模型能力和 Qoder CLI 状态。
 
 不需要输入 `@qoder`。清除令牌可执行 `Qoder: Clear Personal Access Token`。
+
+### Qoder CLI 自动配置
+
+- 扩展优先使用 `QODERCLI_PATH`、本机默认安装目录和 `PATH` 检测 Qoder CLI。
+- Windows 使用 PowerShell 运行 `irm https://qoder.com/install.ps1 | iex`。
+- macOS / Linux 运行 `curl -fsSL https://qoder.com/install | bash`。
+- 登录检测只使用凭据文件的存在性和文件状态，不读取或记录凭据内容。
+- 取消、超时或验证失败时不会继续；可随时重新执行 `Qoder: Set Up Qoder CLI`，或改用 PAT。
 
 ## 支持的能力
 
@@ -82,7 +92,8 @@ npm run package
 
 ## 常见问题
 
-- **模型目录为空**：先执行 `qodercli login` 完成本机登录，或执行 `Qoder: Set Personal Access Token` 配置 PAT，然后运行 `Qoder: Refresh Model Catalog`。
+- **模型目录为空**：先执行 `Qoder: Set Up Qoder CLI` 完成安装、登录和验证，或手动执行 `qodercli login`；也可以执行 `Qoder: Set Personal Access Token` 配置 PAT，然后运行 `Qoder: Refresh Model Catalog`。
+- **找不到 Qoder CLI**：执行 `Qoder: Set Up Qoder CLI` 重新检测；自定义安装路径时可设置 `QODERCLI_PATH` 后重启 VS Code。
 - **图片或引用没有生效**：图片需要视觉模型；完整文件依赖 VS Code 的 `read_file` 工具，工作区外路径不能由回退工具读取。
 - **长任务超时**：宿主工具执行慢可提高 `qoderBridge.nativeToolResultTimeoutMs`；模型长时间无消息可调整 `qoderBridge.sdkIdleTimeoutMs`。打开调试日志可查看等待边界。
 - **`session expired`**：先等待或取消仍在运行的宿主工具，再使用 Chat 的重试操作。

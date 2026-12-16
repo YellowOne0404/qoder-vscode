@@ -33,7 +33,8 @@
     "onCommand:qoderBridge.clearPat",
     "onCommand:qoderBridge.refreshModels",
     "onCommand:qoderBridge.showUsage",
-    "onCommand:qoderBridge.openControlCenter"
+    "onCommand:qoderBridge.openControlCenter",
+    "onCommand:qoderBridge.setupQoderCli"
   ],
   "contributes": {
     "languageModelChatProviders": [
@@ -106,6 +107,11 @@
       {
         "command": "qoderBridge.openControlCenter",
         "title": "Qoder: Open Control Center",
+        "category": "Qoder"
+      },
+      {
+        "command": "qoderBridge.setupQoderCli",
+        "title": "Qoder: Set Up Qoder CLI",
         "category": "Qoder"
       }
     ],

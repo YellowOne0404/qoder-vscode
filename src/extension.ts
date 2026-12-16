@@ -7,6 +7,7 @@ import { QoderUsageStatusBar } from './usageStatusBar.js';
 import { metadataCwd } from './workspaceCwd.js';
 import { resolveAuth } from './auth.js';
 import { readConfig } from './config.js';
+import { localLoginAvailable, QoderCliSetup } from './qoderCli.js';
 
 export function activate(context: vscode.ExtensionContext): void {
   const tokenStore = new TokenStore(context.secrets);
@@ -15,6 +16,7 @@ export function activate(context: vscode.ExtensionContext): void {
     try { diagnosticOutput.info(line); } catch { /* Logging must not interrupt a request. */ }
   });
   const controlCenter = new QoderControlCenter(context, provider, tokenStore);
+  const cliSetup = new QoderCliSetup();
   const statusBar = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Right,
     100,
@@ -35,6 +37,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(provider);
   context.subscriptions.push(diagnosticOutput);
   context.subscriptions.push(controlCenter);
+  context.subscriptions.push(cliSetup);
   context.subscriptions.push(statusBar);
   context.subscriptions.push(usageStatus);
   const resetAccountViews = () => {
@@ -47,6 +50,25 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('qoderBridge.openControlCenter', () => {
       controlCenter.open();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('qoderBridge.setupQoderCli', async () => {
+      const result = await cliSetup.setup();
+      if (result.status === 'ready') {
+        const loaded = await provider.refreshModels().catch(() => false);
+        await usageStatus.reset();
+        controlCenter.accountChanged();
+        void vscode.window.showInformationMessage(
+          loaded
+            ? 'Qoder CLI 已就绪，模型目录已刷新。'
+            : 'Qoder CLI 登录成功，但模型目录暂不可用；可稍后刷新。',
+        );
+      } else if (result.status === 'failed') {
+        void vscode.window.showErrorMessage(`Qoder CLI 配置失败：${result.message}`);
+      }
+      return result;
     }),
   );
 
@@ -132,6 +154,26 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
   );
+
+  const promptForQoderCliSetup = async () => {
+    const authMode = readConfig().authMode;
+    if (authMode === 'pat' || localLoginAvailable()) return;
+    if (authMode === 'auto' && await tokenStore.get()) return;
+    if (context.globalState.get<boolean>('qoderBridge.cliOnboardingPrompted')) return;
+    await context.globalState.update('qoderBridge.cliOnboardingPrompted', true);
+    const action = await vscode.window.showInformationMessage(
+      '未检测到 Qoder CLI 登录。可安装并登录 Qoder CLI，或配置 PAT。',
+      '安装 / 登录 Qoder CLI',
+      '配置 PAT',
+      '取消',
+    );
+    if (action === '安装 / 登录 Qoder CLI') {
+      await vscode.commands.executeCommand('qoderBridge.setupQoderCli');
+    } else if (action === '配置 PAT') {
+      await vscode.commands.executeCommand('qoderBridge.setPat');
+    }
+  };
+  void promptForQoderCliSetup().catch(() => undefined);
 }
 
 export function deactivate(): void {}
