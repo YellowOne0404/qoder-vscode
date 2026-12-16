@@ -2,7 +2,7 @@
 
 Connect enterprise Qoder to VS Code's native Chat. Install the extension, choose a Qoder model in the model picker, and start chatting.
 
-[中文](README.md) · [Releases](https://github.com/qianxunslimg/qoder-vscode-bridge/releases)
+[中文](README.md) · [Releases](https://github.com/YellowOne0404/qoder-vscode/releases)
 
 <table>
   <tr>
@@ -10,7 +10,7 @@ Connect enterprise Qoder to VS Code's native Chat. Install the extension, choose
     <th width="61%">Extension settings</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/images/qoder-team-chat.png" alt="Using Qoder Team models in VS Code Chat" width="100%"></td>
+    <td valign="top"><img src="docs/images/qoder-team-chat.png" alt="Selecting a Qoder model in VS Code Chat" width="100%"></td>
     <td valign="top"><img src="docs/images/model-catalog.png" alt="Qoder Control Center: extension configuration and model settings" width="100%"></td>
   </tr>
 </table>
@@ -19,7 +19,7 @@ Connect enterprise Qoder to VS Code's native Chat. Install the extension, choose
 
 Requires VS Code `1.106.0` or later. Packaging from source requires Node.js 22 or later and npm.
 
-1. Download a `.vsix` from [Releases](https://github.com/qianxunslimg/qoder-vscode-bridge/releases).
+1. Download a `.vsix` from [Releases](https://github.com/YellowOne0404/qoder-vscode/releases). If the current version has no Release yet, use the source build steps below.
 2. Run `Extensions: Install from VSIX...` in VS Code.
 3. Run `Developer: Reload Window`.
 
@@ -32,10 +32,11 @@ npm run package
 
 ## First run
 
-1. Run `Qoder: Set Personal Access Token`. The token is stored in VS Code SecretStorage.
-2. Open Chat and choose a model under `Qoder`.
-3. Run `Qoder: Refresh Model Catalog` when the model list is stale.
-4. Run `Qoder: Open Control Center` to inspect usage and model capabilities.
+1. Make sure this machine is signed in with `qodercli login`; the extension prefers local Qoder CLI credentials by default.
+2. If local sign-in is unavailable, run `Qoder: Set Personal Access Token` to configure a PAT; it is stored in VS Code SecretStorage.
+3. Open Chat and choose a model under `Qoder`.
+4. Run `Qoder: Refresh Model Catalog` when the model list is stale.
+5. Run `Qoder: Open Control Center` to inspect usage and model capabilities.
 
 There is no need to type `@qoder`. Run `Qoder: Clear Personal Access Token` to remove the token.
 
@@ -60,6 +61,7 @@ Search for `Qoder Bridge` in VS Code Settings or edit user settings directly.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
+| `qoderBridge.authMode` | `auto` | Authentication source: `auto` prefers local `qodercli` sign-in and falls back to PAT; `local` uses only local sign-in; `pat` uses only the PAT. |
 | `qoderBridge.modelOverrides` | `{}` | Per-model context and reasoning overrides. |
 | `qoderBridge.maxTurns` | `100` | Maximum Agent-loop turns for one request. |
 | `qoderBridge.includePartialMessages` | `true` | Stream text deltas when available. |
@@ -80,7 +82,7 @@ Search for `Qoder Bridge` in VS Code Settings or edit user settings directly.
 
 ## Troubleshooting
 
-- **Empty model catalog:** configure the PAT, then run `Qoder: Refresh Model Catalog`.
+- **Empty model catalog:** sign in locally with `qodercli login` or configure a PAT with `Qoder: Set Personal Access Token`, then run `Qoder: Refresh Model Catalog`.
 - **Missing images or references:** use a vision-capable model; whole-file references depend on VS Code's `read_file` tool, and the fallback cannot read outside the workspace.
 - **Long-running tools:** increase `qoderBridge.nativeToolResultTimeoutMs` for slow host tools, or adjust `qoderBridge.sdkIdleTimeoutMs` for a silent model stream. Enable debug logging to inspect the wait boundary.
 - **`session expired`:** wait for or cancel the running host tool, then use Chat's retry action.
